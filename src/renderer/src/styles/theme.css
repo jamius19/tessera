@@ -1,0 +1,36 @@
+/*
+* Author: Jamius Siam
+* Since: 02/12/2026
+*/
+
+@import "tailwindcss";
+
+@theme {
+  --color-surface: #1e1f22;
+  --color-surface-raised: #2b2d30;
+  --color-border: #393b40;
+  --color-fg: #dfe1e5;
+  --color-fg-muted: #868a91;
+  --color-accent: #3574f0;
+  --color-danger: #f75464;
+  --color-ok: #5fb865;
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-surface);
+  color: var(--color-fg);
+  font-family: system-ui, "Segoe UI", sans-serif;
+  font-size: 13px;
+}
