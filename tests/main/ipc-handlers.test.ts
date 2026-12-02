@@ -256,6 +256,131 @@ describe('repo commands', () => {
   })
 })
 
+describe('recents and session', () => {
+  const A = 'C:\\work\\a'
+  const B = 'C:\\work\\b'
+
+  function memory(recentRepos: string[] = [], openTabs: string[] = [], activeTab: string | null = null) {
+    let settings: AppSettings = { gitPath: null, recentRepos, session: { openTabs, activeTab } }
+    const storage = {
+      updates: 0,
+      fail: false,
+      get: () => settings,
+      update: async (change: (s: AppSettings) => AppSettings) => {
+        storage.updates++
+
+        if (storage.fail) {
+          throw new Error('disk full')
+        }
+
+        settings = change(settings)
+      }
+    }
+
+    return storage
+  }
+
+  function setup(storage: ReturnType<typeof memory>, open: unknown) {
+    const worker = { ...fakeWorker(okCustom), call: vi.fn(async () => open) } as never
+    const handlers = createCommandHandlers({
+      worker,
+      storage,
+      bundledGitPath: null,
+      pickGitExecutable: async () => null,
+      pickFolder: async () => null,
+      isDirectory: async (path) => path !== B
+    })
+
+    return handlers
+  }
+
+  it('repo.open moves a successful path to the front of the recents', async () => {
+    const storage = memory([B, A])
+    const handlers = setup(storage, { ok: true, path: A })
+
+    await expect(handlers['repo.open']({ path: 'C:\\work\\sub' }, NO_WINDOW)).resolves.toEqual({ ok: true, path: A })
+    expect(storage.get().recentRepos).toEqual([A, B])
+  })
+
+  it('repo.open does not write when the recents stay the same', async () => {
+    const storage = memory([A, B])
+    const handlers = setup(storage, { ok: true, path: A })
+
+    await handlers['repo.open']({ path: A }, NO_WINDOW)
+
+    expect(storage.updates).toBe(0)
+  })
+
+  it('repo.open removes the requested path from the recents on failure', async () => {
+    const storage = memory([A, B])
+    const handlers = setup(storage, { ok: false, reason: 'not a git repository' })
+
+    await expect(handlers['repo.open']({ path: B }, NO_WINDOW)).resolves.toEqual({
+      ok: false,
+      reason: 'not a git repository'
+    })
+    expect(storage.get().recentRepos).toEqual([A])
+  })
+
+  it('repo.open returns the result when the recents cannot be written', async () => {
+    const storage = memory([])
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    storage.fail = true
+
+    const handlers = setup(storage, { ok: true, path: A })
+
+    await expect(handlers['repo.open']({ path: A }, NO_WINDOW)).resolves.toEqual({ ok: true, path: A })
+    expect(error).toHaveBeenCalled()
+    error.mockRestore()
+  })
+
+  it('session.load returns the saved tabs without the missing folders', async () => {
+    const handlers = setup(memory([A, B], [A, B], B), null)
+
+    await expect(handlers['session.load'](undefined, NO_WINDOW)).resolves.toEqual({
+      tabs: [A],
+      activeTab: A,
+      recents: [A],
+      skipped: [B]
+    })
+  })
+
+  it('session.save stores the tabs and the active tab', async () => {
+    const storage = memory()
+    const handlers = setup(storage, null)
+
+    await handlers['session.save']({ openTabs: [A, B], activeTab: B }, NO_WINDOW)
+
+    expect(storage.get().session).toEqual({ openTabs: [A, B], activeTab: B })
+  })
+
+  it('session.save logs a failed write and does not reject', async () => {
+    const storage = memory()
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    storage.fail = true
+
+    const handlers = setup(storage, null)
+
+    await expect(
+      handlers['session.save']({ openTabs: [A], activeTab: A }, NO_WINDOW)
+    ).resolves.toBeUndefined()
+    expect(error).toHaveBeenCalledWith('Cannot save session', expect.any(Error))
+    error.mockRestore()
+  })
+
+  it('session.save rejects a bad request and writes nothing', async () => {
+    const storage = memory()
+    const handlers = setup(storage, null)
+
+    await expect(
+      handlers['session.save']({ openTabs: ['relative'], activeTab: null }, NO_WINDOW)
+    ).rejects.toThrow('Invalid request')
+    expect(storage.updates).toBe(0)
+  })
+})
+
 describe('forwardConsoleEvents', () => {
   it('sends worker console events to every live window', () => {
     let listener: (payload: unknown) => void = () => undefined
@@ -387,7 +512,9 @@ describe('registerIpc', () => {
       'git.resolve',
       'repo.branchStatus',
       'repo.open',
-      'repo.pick'
+      'repo.pick',
+      'session.load',
+      'session.save'
     ])
   })
 

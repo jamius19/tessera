@@ -7,6 +7,14 @@ import { isAbsolute } from 'node:path'
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { ConsoleEvent } from '@shared/git-types'
 import type { Commands } from '@shared/ipc'
+import { addRecent, removeRecent } from '@shared/session'
+import {
+  isDirectoryOnDisk,
+  loadSession,
+  parseSnapshot,
+  sameList,
+  type IsDirectory
+} from './session'
 import type { Storage } from './storage'
 import type { WorkerClient } from './worker-client'
 
@@ -31,6 +39,8 @@ export type HandlerDeps = {
   pickGitExecutable: (window: BrowserWindow | null) => Promise<string | null>
   /** Native folder dialog. `null` means canceled. */
   pickFolder: (window: BrowserWindow | null) => Promise<string | null>
+  /** Folder check for `session.load`. Defaults to `fs.stat`. */
+  isDirectory?: IsDirectory
 }
 
 /** The renderer is not trusted to send well-formed requests. */
@@ -46,8 +56,18 @@ function absolutePath(req: unknown, field: string): string {
   return value
 }
 
+/** The renderer does not wait for these writes, so a failed write is logged and not thrown. */
+async function saveOrLog(what: string, write: () => Promise<void>): Promise<void> {
+  try {
+    await write()
+  } catch (error) {
+    console.error(`Cannot save ${what}`, error)
+  }
+}
+
 export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
   const { worker, storage, bundledGitPath, pickGitExecutable, pickFolder } = deps
+  const isDirectory = deps.isDirectory ?? isDirectoryOnDisk
 
   function resolve(customPath: string | null) {
     return worker.call('git.resolve', { customPath, bundledPath: bundledGitPath })
@@ -94,11 +114,37 @@ export function createCommandHandlers(deps: HandlerDeps): CommandHandlers {
 
     'repo.pick': (_req, { window }) => pickFolder(window),
 
-    'repo.open': async (req) =>
-      worker.call('repo.open', { path: absolutePath(req, 'path') }),
+    'repo.open': async (req) => {
+      const path = absolutePath(req, 'path')
+      const result = await worker.call('repo.open', { path })
+
+      // A success goes to the front of the recents. A failure removes the entry.
+      const recents = storage.get().recentRepos
+      const next = result.ok ? addRecent(recents, result.path) : removeRecent(recents, path)
+
+      if (!sameList(recents, next)) {
+        await saveOrLog(
+          'recent repositories',
+          () => storage.update((settings) => ({ ...settings, recentRepos: next }))
+        )
+      }
+
+      return result
+    },
 
     'repo.branchStatus': async (req) =>
-      worker.call('repo.branchStatus', { cwd: absolutePath(req, 'cwd') })
+      worker.call('repo.branchStatus', { cwd: absolutePath(req, 'cwd') }),
+
+    'session.load': () => loadSession(storage.get(), isDirectory),
+
+    'session.save': async (req) => {
+      const session = parseSnapshot(req)
+
+      await saveOrLog(
+        'session',
+        () => storage.update((settings) => ({ ...settings, session }))
+      )
+    }
   }
 }
 

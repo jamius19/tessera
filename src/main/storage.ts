@@ -6,13 +6,12 @@
 import { mkdirSync, readFileSync, renameSync } from 'node:fs'
 import { rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-
-export const MAX_RECENT_REPOS = 20
+import { MAX_RECENT_REPOS, type SessionSnapshot } from '@shared/session'
 
 export type AppSettings = {
   gitPath: string | null
   recentRepos: string[]
-  session: { openTabs: string[]; activeTab: string | null }
+  session: SessionSnapshot
 }
 
 export type Storage = {

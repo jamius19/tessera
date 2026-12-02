@@ -9,6 +9,7 @@ import type {
   GitResolution,
   OpenRepoResult
 } from './git-types'
+import type { SessionLoadResult, SessionSnapshot } from './session'
 
 /** Renderer -> main requests. The key is the IPC channel name. */
 export type Commands = {
@@ -19,6 +20,10 @@ export type Commands = {
   'repo.pick': { req: void; res: string | null }
   'repo.open': { req: { path: string }; res: OpenRepoResult }
   'repo.branchStatus': { req: { cwd: string }; res: BranchStatus }
+  /** Saved tabs and recents. Folders that are gone are already removed. */
+  'session.load': { req: void; res: SessionLoadResult }
+  /** The renderer fires and forgets. Main logs a failed write and does not reject. */
+  'session.save': { req: SessionSnapshot; res: void }
 }
 
 /** Main -> renderer events. */
@@ -32,7 +37,9 @@ export const COMMAND_CHANNELS = {
   'git.chooseExe': true,
   'repo.pick': true,
   'repo.open': true,
-  'repo.branchStatus': true
+  'repo.branchStatus': true,
+  'session.load': true,
+  'session.save': true
 } satisfies Record<keyof Commands, true>
 
 export const EVENT_CHANNELS = {

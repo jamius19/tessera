@@ -9,7 +9,7 @@ import type { BranchStatus } from '@shared/git-types'
 import StatusBar from '@renderer/components/shell/StatusBar'
 import { useAppStore } from '@renderer/stores/app-store'
 import { useConsoleStore } from '@renderer/stores/console-store'
-import { useReposStore } from '@renderer/stores/repos-store'
+import { initialReposState, useReposStore } from '@renderer/stores/repos-store'
 
 const base: BranchStatus = {
   branch: 'main',
@@ -20,12 +20,22 @@ const base: BranchStatus = {
   behind: 1
 }
 
-function show(status: BranchStatus): void {
-  useReposStore.setState({ path: 'C:\\repo', status, loading: false })
+const REPO = 'C:\\repo'
+const OTHER = 'C:\\other'
+
+function show(
+  value: BranchStatus | null,
+  rest: { loading?: boolean; error?: string | null } = {}
+): void {
+  useReposStore.setState({
+    tabs: [REPO],
+    activeTab: REPO,
+    status: { [REPO]: { value, loading: rest.loading ?? false, error: rest.error ?? null } }
+  })
 }
 
 beforeEach(() => {
-  useReposStore.setState({ path: null, status: null, loading: false, lastError: null })
+  useReposStore.setState({ ...initialReposState })
   useConsoleStore.setState({ entries: [], open: false })
   useAppStore.setState({
     status: 'ready',
@@ -41,17 +51,56 @@ describe('StatusBar', () => {
   })
 
   it('shows loading while the first status is on its way', () => {
-    useReposStore.setState({ path: 'C:\\repo', status: null, loading: true })
+    show(null, { loading: true })
+    render(<StatusBar />)
+
+    expect(screen.getByText('Loading…')).toBeTruthy()
+  })
+
+  it('shows loading for a tab that has no status entry yet', () => {
+    useReposStore.setState({ tabs: [REPO], activeTab: REPO })
     render(<StatusBar />)
 
     expect(screen.getByText('Loading…')).toBeTruthy()
   })
 
   it('shows that the status is unavailable after a failure', () => {
-    useReposStore.setState({ path: 'C:\\repo', status: null, loading: false })
+    show(null, { error: 'git timed out' })
     render(<StatusBar />)
 
-    expect(screen.getByText('Status unavailable')).toBeTruthy()
+    expect(screen.getByText('Status unavailable').getAttribute('title')).toBe('git timed out')
+  })
+
+  it('keeps the last good status after a failed refresh and marks it', () => {
+    show(base, { error: 'git timed out' })
+    render(<StatusBar />)
+
+    const text = screen.getByText('main ↑2 ↓1')
+
+    expect(text.getAttribute('title')).toBe('git timed out')
+    expect(text.className).toContain('text-danger')
+  })
+
+  it('follows the active tab', () => {
+    useReposStore.setState({
+      tabs: [REPO, OTHER],
+      activeTab: OTHER,
+      status: {
+        [REPO]: { value: base, loading: false, error: null },
+        [OTHER]: { value: { ...base, branch: 'dev' }, loading: false, error: null }
+      }
+    })
+    render(<StatusBar />)
+
+    expect(screen.getByText('dev ↑2 ↓1')).toBeTruthy()
+  })
+
+  it('shows "No repository" on the Welcome page even when tabs are open', () => {
+    show(base)
+    useReposStore.setState({ activeTab: null })
+    render(<StatusBar />)
+
+    expect(screen.getByText('No repository')).toBeTruthy()
   })
 
   it('shows branch with ahead and behind', () => {

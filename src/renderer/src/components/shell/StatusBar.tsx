@@ -29,9 +29,10 @@ function branchText(status: BranchStatus): string {
 }
 
 export default function StatusBar(): React.JSX.Element {
-  const path = useReposStore((state) => state.path)
-  const status = useReposStore((state) => state.status)
-  const loading = useReposStore((state) => state.loading)
+  const path = useReposStore((state) => state.activeTab)
+  const tab = useReposStore(
+    (state) => state.activeTab === null ? undefined : state.status[state.activeTab]
+  )
   const git = useAppStore((state) => state.git)
   const open = useConsoleStore((state) => state.open)
   const toggle = useConsoleStore((state) => state.toggle)
@@ -39,19 +40,27 @@ export default function StatusBar(): React.JSX.Element {
     (state) => state.entries.filter((entry) => entry.status === 'running').length
   )
 
+  const value = tab?.value ?? null
+  const error = tab?.error ?? null
   let left: string
 
   if (path === null) {
     left = 'No repository'
-  } else if (status) {
-    left = branchText(status)
+  } else if (value) {
+    // After a failed refresh this is the last good status.
+    left = branchText(value)
   } else {
-    left = loading ? 'Loading…' : 'Status unavailable'
+    left = tab?.loading !== false ? 'Loading…' : 'Status unavailable'
   }
 
   return (
     <footer className="flex items-center justify-between border-t border-border bg-surface-raised px-3 py-1 text-xs text-fg-muted">
-      <span className={path !== null && !status && !loading ? 'text-danger' : undefined}>{left}</span>
+      <span
+        className={error !== null ? 'text-danger' : undefined}
+        title={error ?? undefined}
+      >
+        {left}
+      </span>
       <span className="flex items-center gap-3">
         <button
           type="button"
