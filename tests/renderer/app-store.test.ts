@@ -54,6 +54,23 @@ describe('app-store', () => {
     expect(useAppStore.getState()).toMatchObject({ status: 'git-error', error: 'worker died' })
   })
 
+  it("strips Electron's prefix from an unexpected failure", async () => {
+    fakeTessera(async () => {
+      throw new Error("Error invoking remote method 'git.resolve': Error: worker died")
+    })
+
+    await useAppStore.getState().init()
+
+    expect(useAppStore.getState().error).toBe('worker died')
+  })
+
+  it('dismissError clears the error', () => {
+    useAppStore.setState({ error: 'boom' })
+    useAppStore.getState().dismissError()
+
+    expect(useAppStore.getState().error).toBeNull()
+  })
+
   it('retry moves from git-error to ready and clears the error', async () => {
     useAppStore.setState({ status: 'git-error', git: failed, error: 'old' })
     fakeTessera(async () => ok)

@@ -8,11 +8,28 @@ import type { GitResolution } from '@shared/git-types'
 import type { WorkerClient } from '../../src/main/worker-client'
 import type { AppSettings, Storage } from '../../src/main/storage'
 
-const handle = vi.hoisted(() => vi.fn())
+const electron = vi.hoisted(() => ({
+  handle: vi.fn(),
+  fromWebContents: vi.fn(() => null as unknown),
+  getAllWindows: vi.fn(() => [] as unknown[])
+}))
+const { handle } = electron
 
-vi.mock('electron', () => ({ ipcMain: { handle } }))
+vi.mock('electron', () => ({
+  ipcMain: { handle: electron.handle },
+  BrowserWindow: {
+    fromWebContents: electron.fromWebContents,
+    getAllWindows: electron.getAllWindows
+  }
+}))
 
-import { createCommandHandlers, registerIpc } from '../../src/main/ipc-handlers'
+import {
+  createCommandHandlers,
+  forwardConsoleEvents,
+  registerIpc
+} from '../../src/main/ipc-handlers'
+
+const NO_WINDOW = { window: null }
 
 const BUNDLED = 'C:\\app\\resources\\git\\cmd\\git.exe'
 
@@ -56,10 +73,11 @@ describe('git.resolve', () => {
       worker,
       storage: memoryStorage('C:\\saved\\git.exe'),
       bundledGitPath: BUNDLED,
-      pickGitExecutable: async () => null
+      pickGitExecutable: async () => null,
+      pickFolder: async () => null
     })
 
-    await expect(handlers['git.resolve']()).resolves.toEqual(okCustom)
+    await expect(handlers['git.resolve'](undefined, NO_WINDOW)).resolves.toEqual(okCustom)
     expect(worker.call).toHaveBeenCalledWith('git.resolve', {
       customPath: 'C:\\saved\\git.exe',
       bundledPath: BUNDLED
@@ -79,10 +97,11 @@ describe('git.chooseExe', () => {
       worker,
       storage,
       bundledGitPath: null,
-      pickGitExecutable: async () => 'C:\\g\\git.exe'
+      pickGitExecutable: async () => 'C:\\g\\git.exe',
+      pickFolder: async () => null
     })
 
-    await expect(handlers['git.chooseExe']()).resolves.toEqual(okCustom)
+    await expect(handlers['git.chooseExe'](undefined, NO_WINDOW)).resolves.toEqual(okCustom)
     expect(worker.call).toHaveBeenCalledWith('git.resolve', {
       customPath: 'C:\\g\\git.exe',
       bundledPath: null
@@ -101,10 +120,11 @@ describe('git.chooseExe', () => {
       worker,
       storage,
       bundledGitPath: null,
-      pickGitExecutable: async () => 'C:\\notepad.exe'
+      pickGitExecutable: async () => 'C:\\notepad.exe',
+      pickFolder: async () => null
     })
 
-    await expect(handlers['git.chooseExe']()).resolves.toEqual(failed)
+    await expect(handlers['git.chooseExe'](undefined, NO_WINDOW)).resolves.toEqual(failed)
     expect(storage.updates).toBe(0)
     expect(storage.get().gitPath).toBe('C:\\saved\\git.exe')
     // A new worker must get the saved path, not the unsaved pick.
@@ -121,10 +141,11 @@ describe('git.chooseExe', () => {
       worker: fakeWorker(system),
       storage,
       bundledGitPath: null,
-      pickGitExecutable: async () => 'C:\\notepad.exe'
+      pickGitExecutable: async () => 'C:\\notepad.exe',
+      pickFolder: async () => null
     })
 
-    await handlers['git.chooseExe']()
+    await handlers['git.chooseExe'](undefined, NO_WINDOW)
 
     expect(storage.updates).toBe(0)
   })
@@ -136,12 +157,199 @@ describe('git.chooseExe', () => {
       worker,
       storage,
       bundledGitPath: null,
-      pickGitExecutable: async () => null
+      pickGitExecutable: async () => null,
+      pickFolder: async () => null
     })
 
-    await expect(handlers['git.chooseExe']()).resolves.toBeNull()
+    await expect(handlers['git.chooseExe'](undefined, NO_WINDOW)).resolves.toBeNull()
     expect(worker.call).not.toHaveBeenCalled()
     expect(storage.updates).toBe(0)
+  })
+})
+
+describe('repo commands', () => {
+  const REPO = 'C:\\work\\repo'
+
+  function setup(options: { pickFolder?: () => Promise<string | null> } = {}) {
+    const worker = fakeWorker(okCustom)
+    const handlers = createCommandHandlers({
+      worker,
+      storage: memoryStorage(),
+      bundledGitPath: null,
+      pickGitExecutable: async () => null,
+      pickFolder: options.pickFolder ?? (async () => null)
+    })
+
+    return { worker, handlers }
+  }
+
+  it('repo.open forwards the path to the worker', async () => {
+    const { worker, handlers } = setup()
+
+    await handlers['repo.open']({ path: REPO }, NO_WINDOW)
+
+    expect(worker.call).toHaveBeenCalledWith('repo.open', { path: REPO })
+  })
+
+  it('repo.branchStatus forwards the cwd to the worker', async () => {
+    const { worker, handlers } = setup()
+
+    await handlers['repo.branchStatus']({ cwd: REPO }, NO_WINDOW)
+
+    expect(worker.call).toHaveBeenCalledWith('repo.branchStatus', { cwd: REPO })
+  })
+
+  it.each([
+    ['undefined', undefined],
+    ['null', null],
+    ['no path', {}],
+    ['empty path', { path: '' }],
+    ['relative path', { path: 'repo' }],
+    ['non-string path', { path: 5 }]
+  ])('repo.open rejects a bad request (%s)', async (_name, req) => {
+    const { worker, handlers } = setup()
+
+    await expect(handlers['repo.open'](req as never, NO_WINDOW)).rejects.toThrow('absolute path')
+    expect(worker.call).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['undefined', undefined],
+    ['a path field instead of cwd', { path: REPO }],
+    ['relative cwd', { cwd: '..' }]
+  ])('repo.branchStatus rejects a bad request (%s)', async (_name, req) => {
+    const { worker, handlers } = setup()
+
+    await expect(handlers['repo.branchStatus'](req as never, NO_WINDOW)).rejects.toThrow('absolute path')
+    expect(worker.call).not.toHaveBeenCalled()
+  })
+
+  it('repo.pick opens the folder dialog on the sender window', async () => {
+    const pickFolder = vi.fn(async () => REPO)
+    const { handlers } = setup({ pickFolder })
+    const window = { id: 1 } as never
+
+    await expect(handlers['repo.pick'](undefined, { window })).resolves.toBe(REPO)
+    expect(pickFolder).toHaveBeenCalledWith(window)
+  })
+
+  it('repo.pick returns null when the dialog is canceled', async () => {
+    const { handlers } = setup()
+
+    await expect(handlers['repo.pick'](undefined, NO_WINDOW)).resolves.toBeNull()
+  })
+
+  it('git.chooseExe opens the file dialog on the sender window', async () => {
+    const pickGitExecutable = vi.fn(async () => null)
+    const handlers = createCommandHandlers({
+      worker: fakeWorker(okCustom),
+      storage: memoryStorage(),
+      bundledGitPath: null,
+      pickGitExecutable,
+      pickFolder: async () => null
+    })
+    const window = { id: 2 } as never
+
+    await handlers['git.chooseExe'](undefined, { window })
+
+    expect(pickGitExecutable).toHaveBeenCalledWith(window)
+  })
+})
+
+describe('forwardConsoleEvents', () => {
+  it('sends worker console events to every live window', () => {
+    let listener: (payload: unknown) => void = () => undefined
+    const worker = {
+      ...fakeWorker(okCustom),
+      onEvent: (name: string, l: (payload: unknown) => void) => {
+        if (name === 'git.console') {
+          listener = l
+        }
+
+        return () => undefined
+      }
+    }
+    const live = { isDestroyed: () => false, webContents: { send: vi.fn() } }
+    const dead = { isDestroyed: () => true, webContents: { send: vi.fn() } }
+
+    electron.getAllWindows.mockReturnValue([live, dead])
+    forwardConsoleEvents(worker as never)
+    listener({ kind: 'start' })
+
+    expect(live.webContents.send).toHaveBeenCalledWith('git.console', { kind: 'start' })
+    expect(dead.webContents.send).not.toHaveBeenCalled()
+  })
+
+  describe('worker exit', () => {
+    const start = { kind: 'start', id: 'a', cwd: 'C:\\r', args: ['status'], startedAt: Date.now() - 50 }
+    const end = {
+      kind: 'end',
+      id: 'a',
+      exitCode: 0,
+      durationMs: 5,
+      stdout: '',
+      stderr: '',
+      truncated: false,
+      canceled: false
+    }
+
+    function setup(): { emit(name: string, payload: unknown): void; send: ReturnType<typeof vi.fn> } {
+      const listeners = new Map<string, (payload: unknown) => void>()
+      const worker = {
+        ...fakeWorker(okCustom),
+        onEvent: (name: string, l: (payload: unknown) => void) => {
+          listeners.set(name, l)
+
+          return () => undefined
+        }
+      }
+      const send = vi.fn()
+
+      electron.getAllWindows.mockReturnValue([{ isDestroyed: () => false, webContents: { send } }])
+      forwardConsoleEvents(worker as never)
+
+      return { emit: (name, payload) => listeners.get(name)?.(payload), send }
+    }
+
+    it('ends a command that was still running', () => {
+      const { emit, send } = setup()
+
+      emit('git.console', start)
+      send.mockClear()
+      emit('worker.exit', 1)
+
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(send).toHaveBeenCalledWith(
+        'git.console',
+        expect.objectContaining({
+          kind: 'end',
+          id: 'a',
+          exitCode: null,
+          stdout: '',
+          stderr: '',
+          truncated: false,
+          canceled: false,
+          error: 'Git worker exited'
+        })
+      )
+      expect(send.mock.calls[0][1].durationMs).toBeGreaterThanOrEqual(50)
+
+      send.mockClear()
+      emit('worker.exit', 1)
+
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it('sends nothing for a command that already ended', () => {
+      const { emit, send } = setup()
+
+      emit('git.console', start)
+      emit('git.console', end)
+      send.mockClear()
+      emit('worker.exit', 1)
+
+      expect(send).not.toHaveBeenCalled()
+    })
   })
 })
 
@@ -155,7 +363,8 @@ describe('registerIpc', () => {
       worker,
       storage: memoryStorage(),
       bundledGitPath: null,
-      pickGitExecutable: async () => null
+      pickGitExecutable: async () => null,
+      pickFolder: async () => null
     })
 
     handle.mockClear()
@@ -173,7 +382,13 @@ describe('registerIpc', () => {
   it('registers one handler per channel', () => {
     setup()
 
-    expect(handle.mock.calls.map(([channel]) => channel).sort()).toEqual(['git.chooseExe', 'git.resolve'])
+    expect(handle.mock.calls.map(([channel]) => channel).sort()).toEqual([
+      'git.chooseExe',
+      'git.resolve',
+      'repo.branchStatus',
+      'repo.open',
+      'repo.pick'
+    ])
   })
 
   it('calls the handler for the top frame of the app page', async () => {
@@ -183,6 +398,30 @@ describe('registerIpc', () => {
       invokeResolve({ senderFrame: mainFrame, sender: { mainFrame } })
     ).resolves.toEqual(okCustom)
     expect(worker.call).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives the handler the window of the sender', async () => {
+    const window = { id: 3 }
+    const pickFolder = vi.fn(async () => null)
+    const handlers = createCommandHandlers({
+      worker: fakeWorker(okCustom),
+      storage: memoryStorage(),
+      bundledGitPath: null,
+      pickGitExecutable: async () => null,
+      pickFolder
+    })
+    const sender = { mainFrame }
+
+    handle.mockClear()
+    registerIpc(handlers, APP_URL)
+    electron.fromWebContents.mockReturnValue(window)
+
+    const pick = handle.mock.calls.find(([channel]) => channel === 'repo.pick')?.[1]
+
+    await pick({ senderFrame: mainFrame, sender }, undefined)
+
+    expect(electron.fromWebContents).toHaveBeenCalledWith(sender)
+    expect(pickFolder).toHaveBeenCalledWith(window)
   })
 
   it('rejects a frame with a foreign URL', async () => {

@@ -5,6 +5,7 @@
 
 import { create } from 'zustand'
 import type { GitResolution } from '@shared/git-types'
+import { errorMessage } from '@renderer/lib/errors'
 
 export type AppStatus = 'loading' | 'ready' | 'git-error'
 
@@ -18,10 +19,7 @@ type AppState = {
   init(): Promise<void>
   retry(): Promise<void>
   chooseExe(): Promise<void>
-}
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  dismissError(): void
 }
 
 export const useAppStore = create<AppState>((set, get) => {
@@ -41,7 +39,7 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     } catch (error) {
       set((state) => ({
-        error: message(error),
+        error: errorMessage(error),
         status: state.git?.ok ? 'ready' : 'git-error'
       }))
     } finally {
@@ -63,6 +61,8 @@ export const useAppStore = create<AppState>((set, get) => {
 
     retry: () => apply(() => window.tessera.invoke('git.resolve')),
 
-    chooseExe: () => apply(() => window.tessera.invoke('git.chooseExe'))
+    chooseExe: () => apply(() => window.tessera.invoke('git.chooseExe')),
+
+    dismissError: () => set({ error: null })
   }
 })

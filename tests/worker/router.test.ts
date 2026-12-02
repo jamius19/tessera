@@ -29,6 +29,11 @@ function fakePort(): FakePort {
   }
 }
 
+/** These tests use only `git.resolve`. The other methods are not called. */
+function only(handlers: Pick<Handlers, 'git.resolve'>): Handlers {
+  return handlers as Handlers
+}
+
 const resolution: GitResolution = { ok: false, minVersion: '2.35.0', attempts: [] }
 const params = { customPath: null, bundledPath: null }
 
@@ -40,7 +45,7 @@ describe('createRouter', () => {
   it('answers a request with the handler result', async () => {
     const port = fakePort()
 
-    createRouter({ 'git.resolve': async () => resolution }, port)
+    createRouter(only({ 'git.resolve': async () => resolution }), port)
     port.receive({ type: 'req', id: 7, method: 'git.resolve', params })
     await settle()
 
@@ -51,7 +56,7 @@ describe('createRouter', () => {
     const port = fakePort()
     const handler = vi.fn(async () => resolution)
 
-    createRouter({ 'git.resolve': handler }, port)
+    createRouter(only({ 'git.resolve': handler }), port)
     port.receive({ type: 'req', id: 1, method: 'git.resolve', params })
     await settle()
 
@@ -62,11 +67,11 @@ describe('createRouter', () => {
     const port = fakePort()
 
     createRouter(
-      {
+      only({
         'git.resolve': async () => {
           throw new Error('boom')
         }
-      },
+      }),
       port
     )
     port.receive({ type: 'req', id: 2, method: 'git.resolve', params })
@@ -78,7 +83,7 @@ describe('createRouter', () => {
   it('answers an unknown method with an error', async () => {
     const port = fakePort()
 
-    createRouter({ 'git.resolve': async () => resolution }, port)
+    createRouter(only({ 'git.resolve': async () => resolution }), port)
     port.receive({ type: 'req', id: 3, method: 'nope', params: null })
     port.receive({ type: 'req', id: 4, method: 'toString', params: null })
     await settle()
@@ -92,7 +97,7 @@ describe('createRouter', () => {
   it('aborts the signal on cancel', async () => {
     const port = fakePort()
     let signal: AbortSignal | undefined
-    const handlers: Handlers = {
+    const handlers = only({
       'git.resolve': (_params, s) => {
         signal = s
 
@@ -100,7 +105,7 @@ describe('createRouter', () => {
           s.addEventListener('abort', () => reject(new Error('aborted')))
         })
       }
-    }
+    })
 
     createRouter(handlers, port)
     port.receive({ type: 'req', id: 5, method: 'git.resolve', params })
@@ -118,7 +123,7 @@ describe('createRouter', () => {
     const port = fakePort()
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
-    createRouter({ 'git.resolve': async () => resolution }, port)
+    createRouter(only({ 'git.resolve': async () => resolution }), port)
     port.receive('garbage')
     port.receive({ type: 'req' })
     await settle()
@@ -130,7 +135,7 @@ describe('createRouter', () => {
 
   it('emits events', () => {
     const port = fakePort()
-    const router = createRouter({ 'git.resolve': async () => resolution }, port)
+    const router = createRouter(only({ 'git.resolve': async () => resolution }), port)
 
     router.emit('ping', { n: 1 })
 

@@ -115,6 +115,18 @@ describe('createWorkerClient', () => {
     await expect(next).resolves.toBe('ok')
   })
 
+  it('tells the worker.exit listeners when the worker exits', async () => {
+    const child = fakeChild()
+    const client = createWorkerClient(() => child)
+    const exits: unknown[] = []
+
+    client.onEvent('worker.exit', (code) => exits.push(code))
+    void client.call('git.resolve', params).catch(() => undefined)
+    child.exit(7)
+
+    expect(exits).toEqual([7])
+  })
+
   it('replays the saved request to a new worker before the next call', async () => {
     const children = [fakeChild(), fakeChild()]
     const client = createWorkerClient(forkSequence(children).fork)
@@ -123,12 +135,73 @@ describe('createWorkerClient', () => {
     client.setReplay('git.resolve', { customPath: 'C:\\git.exe', bundledPath: null })
     children[0].exit(1)
     await expect(first).rejects.toThrow()
-    void client.call('git.resolve', params)
 
+    const next = client.call('git.resolve', params)
+
+    children[1].reply({ type: 'res', id: (children[1].sent[0] as Req).id, ok: true, value: 'replayed' })
+    await Promise.resolve()
+    children[1].reply({ type: 'res', id: (children[1].sent[1] as Req).id, ok: true, value: 'next' })
+
+    await expect(next).resolves.toBe('next')
     expect(children[1].sent).toMatchObject([
       { type: 'req', method: 'git.resolve', params: { customPath: 'C:\\git.exe', bundledPath: null } },
       { type: 'req', method: 'git.resolve', params }
     ])
+  })
+
+  it('holds a call until the replay is answered', async () => {
+    const children = [fakeChild(), fakeChild()]
+    const client = createWorkerClient(forkSequence(children).fork)
+    const first = client.call('git.resolve', params)
+
+    client.setReplay('git.resolve', params)
+    children[0].exit(1)
+    await expect(first).rejects.toThrow()
+
+    void client.call('git.resolve', params)
+    await Promise.resolve()
+
+    // Only the replay was sent. The call waits.
+    expect(children[1].sent).toHaveLength(1)
+
+    children[1].reply({ type: 'res', id: (children[1].sent[0] as Req).id, ok: true, value: null })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(children[1].sent).toHaveLength(2)
+  })
+
+  it('sends the call anyway when the replay fails', async () => {
+    const children = [fakeChild(), fakeChild()]
+    const client = createWorkerClient(forkSequence(children).fork)
+    const first = client.call('git.resolve', params)
+
+    client.setReplay('git.resolve', params)
+    children[0].exit(1)
+    await expect(first).rejects.toThrow()
+
+    void client.call('git.resolve', params)
+    children[1].reply({ type: 'res', id: (children[1].sent[0] as Req).id, ok: false, error: 'bad' })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(children[1].sent).toHaveLength(2)
+  })
+
+  it('rejects a held call when the worker exits during the replay', async () => {
+    const children = [fakeChild(), fakeChild()]
+    const client = createWorkerClient(forkSequence(children).fork)
+    const first = client.call('git.resolve', params)
+
+    client.setReplay('git.resolve', params)
+    children[0].exit(1)
+    await expect(first).rejects.toThrow()
+
+    const held = client.call('git.resolve', params)
+
+    children[1].exit(9)
+
+    await expect(held).rejects.toThrow('Git worker exited')
   })
 
   it('forwards worker events to listeners until unsubscribed', () => {

@@ -52,6 +52,26 @@ describe('preload', () => {
     expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith('git.resolve')
   })
 
+  it('forwards the arguments of a repo command', async () => {
+    await api.invoke('repo.open', { path: 'C:/repo' })
+
+    expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith('repo.open', { path: 'C:/repo' })
+  })
+
+  it('delivers git.console payloads without the Electron event and unsubscribes', () => {
+    const listener = vi.fn()
+    const off = api.on('git.console', listener)
+    const wrapped = electron.ipcRenderer.on.mock.calls[0] as unknown as [string, (event: unknown, payload: unknown) => void]
+
+    expect(wrapped[0]).toBe('git.console')
+
+    wrapped[1]({ sender: 'internal' }, { kind: 'start' })
+    expect(listener).toHaveBeenCalledWith({ kind: 'start' })
+
+    off()
+    expect(electron.ipcRenderer.removeListener).toHaveBeenCalledWith('git.console', wrapped[1])
+  })
+
   it.each(['app.quit', 'toString', '__proto__', 'constructor'])('blocks the unknown channel %s', (channel) => {
     expect(() => loose.invoke(channel)).toThrow('Blocked IPC channel')
     expect(electron.ipcRenderer.invoke).not.toHaveBeenCalled()

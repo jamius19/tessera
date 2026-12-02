@@ -7,7 +7,11 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, utilityProcess } from 'electron'
 import workerPath from '../worker/index?modulePath'
-import { createCommandHandlers, registerIpc } from './ipc-handlers'
+import {
+  createCommandHandlers,
+  forwardConsoleEvents,
+  registerIpc
+} from './ipc-handlers'
 import { createStorage } from './storage'
 import { createMainWindow } from './windows'
 import { createWorkerClient } from './worker-client'
@@ -24,20 +28,39 @@ function bundledGitPath(): string | null {
   return join(resources, 'git', 'cmd', 'git.exe')
 }
 
-async function pickGitExecutable(): Promise<string | null> {
-  const options: Electron.OpenDialogOptions = {
-    title: 'Choose git executable',
-    properties: ['openFile'],
-    filters: process.platform === 'win32'
-      ? [{ name: 'Git', extensions: ['exe'] }]
-      : []
-  }
-  const parent = BrowserWindow.getFocusedWindow()
-  const result = parent
-    ? await dialog.showOpenDialog(parent, options)
+/** Shows a native dialog on top of `window`. `null` means canceled. */
+async function pick(
+  window: BrowserWindow | null,
+  options: Electron.OpenDialogOptions
+): Promise<string | null> {
+  const result = window
+    ? await dialog.showOpenDialog(window, options)
     : await dialog.showOpenDialog(options)
 
   return result.canceled ? null : (result.filePaths[0] ?? null)
+}
+
+function pickGitExecutable(window: BrowserWindow | null): Promise<string | null> {
+  return pick(
+    window,
+    {
+      title: 'Choose git executable',
+      properties: ['openFile'],
+      filters: process.platform === 'win32'
+        ? [{ name: 'Git', extensions: ['exe'] }]
+        : []
+    }
+  )
+}
+
+function pickFolder(window: BrowserWindow | null): Promise<string | null> {
+  return pick(
+    window,
+    {
+      title: 'Open repository',
+      properties: ['openDirectory']
+    }
+  )
 }
 
 app.whenReady().then(() => {
@@ -62,10 +85,12 @@ app.whenReady().then(() => {
       worker,
       storage,
       bundledGitPath: bundledGitPath(),
-      pickGitExecutable
+      pickGitExecutable,
+      pickFolder
     }),
     appUrl
   )
+  forwardConsoleEvents(worker)
 
   createMainWindow()
 

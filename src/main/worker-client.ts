@@ -49,6 +49,8 @@ export function createWorkerClient(fork: () => WorkerChild): WorkerClient {
   let child: WorkerChild | null = null
   let nextId = 1
   let replay: { method: string; params: unknown } | null = null
+  // Set while the replay of a new worker runs. Calls wait for it.
+  let replaying: Promise<void> | null = null
 
   function send(
     target: WorkerChild,
@@ -105,20 +107,35 @@ export function createWorkerClient(fork: () => WorkerChild): WorkerClient {
       }
 
       pending.clear()
+      listeners.get('worker.exit')?.forEach((listener) => listener(code))
     })
 
     console.log('[worker] started')
 
-    if (replay) {
-      send(
-        started,
-        replay.method,
-        replay.params,
-        {
-          resolve: () => undefined,
-          reject: (error) => console.error('[worker] replay failed:', error.message)
+    const saved = replay
+
+    if (saved) {
+      const gate = new Promise<void>((done) => {
+        send(
+          started,
+          saved.method,
+          saved.params,
+          {
+            resolve: () => done(),
+            reject: (error) => {
+              console.error('[worker] replay failed:', error.message)
+              done()
+            }
+          }
+        )
+      })
+
+      replaying = gate
+      void gate.then(() => {
+        if (replaying === gate) {
+          replaying = null
         }
-      )
+      })
     }
 
     return started
@@ -127,30 +144,41 @@ export function createWorkerClient(fork: () => WorkerChild): WorkerClient {
   return {
     call(method, params, signal) {
       const target = child ?? start()
+      const gate = replaying
 
-      return new Promise((resolve, reject) => {
-        const id = send(
-          target,
-          method,
-          params,
-          {
-            resolve: (value) => resolve(value as never),
-            reject
+      function dispatch(): Promise<never> {
+        return new Promise((resolve, reject) => {
+          // The worker may have exited while we waited for the replay.
+          if (child !== target) {
+            reject(new Error('Git worker exited'))
+            return
           }
-        )
 
-        const cancel = (): void => {
-          if (pending.has(id)) {
-            target.postMessage({ type: 'cancel', id })
+          const id = send(
+            target,
+            method,
+            params,
+            {
+              resolve: (value) => resolve(value as never),
+              reject
+            }
+          )
+
+          const cancel = (): void => {
+            if (pending.has(id)) {
+              target.postMessage({ type: 'cancel', id })
+            }
           }
-        }
 
-        if (signal?.aborted) {
-          cancel()
-        } else {
-          signal?.addEventListener('abort', cancel, { once: true })
-        }
-      })
+          if (signal?.aborted) {
+            cancel()
+          } else {
+            signal?.addEventListener('abort', cancel, { once: true })
+          }
+        })
+      }
+
+      return gate ? gate.then(dispatch) : dispatch()
     },
 
     onEvent(name, listener) {
