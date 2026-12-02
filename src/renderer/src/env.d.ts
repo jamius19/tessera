@@ -4,3 +4,7 @@
 */
 
 /// <reference types="vite/client" />
+
+interface Window {
+  tessera: import('@shared/ipc').TesseraApi
+}

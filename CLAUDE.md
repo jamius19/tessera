@@ -13,14 +13,22 @@ Keyboard-first Git desktop client. Electron + electron-vite + React 19 + Tailwin
 ## Layout
 ```
 src/shared/     types and constants shared by all processes (no runtime deps)
-src/main/       Electron main process: app lifecycle, windows (security hardening)
-src/preload/    contextBridge bridge (`window.tessera`); empty stub until M2
-src/worker/     utilityProcess git engine (added in M2)
+src/main/       Electron main process: app lifecycle, windows (security hardening), ipc-handlers, storage (settings.json), worker-client
+src/preload/    contextBridge bridge: `window.tessera` = generic `invoke(channel, req)` / `on(event, cb)`
+src/worker/     utilityProcess git engine, own bundle (`index.ts` -> `router.ts` -> handlers such as `git-resolver.ts`)
 src/renderer/   index.html + src/ (React app; styles/theme.css holds Tailwind tokens)
 tests/          main/ worker/ shared/ (node project), renderer/ (jsdom project)
 out/            build output (ignored)
 ```
 Aliases: `@shared` (all targets), `@renderer` (renderer only). Defined in `electron.vite.config.ts`, both tsconfigs and `vitest.config.mts`.
+
+## IPC and worker
+- Contracts live in `src/shared/ipc.ts`: `Commands` (renderer -> main, key = IPC channel), `Events` (main -> renderer), `WorkerMethods` + `WorkerInbound/Outbound` (main <-> worker, id-based req/res over `postMessage`). To add a command: add it to `Commands`, list it in `COMMAND_CHANNELS` (and an event in `EVENT_CHANNELS`) in the same file, add a handler in `createCommandHandlers` (`src/main/ipc-handlers.ts`). The preload throws on any channel not in those lists, and `registerIpc` rejects calls that do not come from the top frame of the app page (`senderFrame` checked against `appUrl`). To add a worker method: add it to `WorkerMethods` and `src/worker/index.ts`.
+- Main starts the worker lazily on the first call (`utilityProcess.fork`, bundled through `../worker/index?modulePath`). If the worker exits, pending calls reject and the next call forks a new one; main then replays the last `git.resolve` request first.
+- Dev: electron-vite does not re-fork the worker on rebuild. Restart `pnpm dev` after editing `src/worker`.
+- Settings: `userData/settings.json` = `{ gitPath: string | null, recentRepos: string[], session: { openTabs: string[], activeTab: string | null } }`. Wrong-typed fields get defaults. A corrupt file (bad JSON or a root that is not an object; a leading BOM is stripped) is moved to `settings.json.bak` and defaults are used.
+- Git resolution order: saved custom path (`gitPath`) -> `git` on PATH -> bundled `resources/git/cmd/git.exe` (win32 only, not shipped yet). The system exe is the bare `git` (PATH lookup, no absolute path). Every candidate, also a file the user picks, is run with `--version` (5 s timeout) and must report at least the minimum version. A pick is saved only when it wins as `custom`. Minimum version: `MIN_GIT_VERSION` in `src/shared/app-info.ts`. If none is valid the renderer shows a blocking `GitErrorScreen` (Retry, "Choose git executable…").
+- Kill the worker to test recovery: find the `--utility-sub-type=node.mojom.NodeService` electron process and stop it, then call any command.
 
 ## Conventions
 - Every `.ts/.tsx/.css` file starts with the Author/Since header (not json/yaml/html/md).
