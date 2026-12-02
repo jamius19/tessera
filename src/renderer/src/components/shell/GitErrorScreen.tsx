@@ -16,10 +16,12 @@ export default function GitErrorScreen(): React.JSX.Element {
   const busy = useAppStore((state) => state.busy)
   const minVersion = git && !git.ok ? git.minVersion : MIN_GIT_VERSION
   const attempts = git && !git.ok ? git.attempts : []
+  // No result at all: the check itself failed, git may be fine.
+  const headline = git === null ? 'Could not check git' : `Git ${minVersion} or newer is required`
 
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 p-8">
-      <h1 className="text-lg font-semibold">Git {minVersion} or newer is required</h1>
+      <h1 className="text-lg font-semibold">{headline}</h1>
 
       {error && (
         <p

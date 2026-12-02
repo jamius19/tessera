@@ -74,6 +74,29 @@ describe('createStorage', () => {
     expect(JSON.parse(readFileSync(file, 'utf8')).recentRepos).toEqual(['a', 'b', 'c'])
   })
 
+  it('flush waits for every pending write', async () => {
+    const storage = createStorage(file)
+
+    // Not awaited: the writes are still queued when flush starts.
+    void storage.update((s) => ({ ...s, recentRepos: ['a'] }))
+    void storage.update((s) => ({ ...s, recentRepos: ['a', 'b'] }))
+
+    await storage.flush()
+
+    expect(JSON.parse(readFileSync(file, 'utf8')).recentRepos).toEqual(['a', 'b'])
+  })
+
+  it('flush resolves also when a write failed', async () => {
+    const storage = createStorage(join(dir, 'settings.json', 'inside-a-file.json'))
+
+    writeFileSync(file, '{}')
+
+    const failed = storage.update((s) => ({ ...s, gitPath: 'x' }))
+
+    await expect(failed).rejects.toThrow()
+    await expect(storage.flush()).resolves.toBeUndefined()
+  })
+
   it('leaves no temp file behind', async () => {
     const storage = createStorage(file)
 

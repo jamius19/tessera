@@ -27,7 +27,7 @@ export type Commands = {
 }
 
 /** Main -> renderer events. */
-export type Events = {
+type Events = {
   'git.console': ConsoleEvent
 }
 

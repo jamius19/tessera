@@ -56,7 +56,7 @@ export function compareVersion(a: number[], b: number[]): number {
   return 0
 }
 
-export type ResolveOptions = {
+type ResolveOptions = {
   customPath: string | null
   bundledPath: string | null
   /** "2.35.0" */

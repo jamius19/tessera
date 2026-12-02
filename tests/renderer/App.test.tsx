@@ -127,7 +127,7 @@ describe('App', () => {
 
     expect(await screen.findByText('main ↑2 ↓1')).toBeTruthy()
     expect(screen.getByRole('tab', { name: 'repo' })).toBeTruthy()
-    expect(screen.getByText(REPO)).toBeTruthy()
+    expect(screen.getByLabelText('Commit')).toBeTruthy()
   })
 
   it('shows an open failure in a banner that can be dismissed', async () => {

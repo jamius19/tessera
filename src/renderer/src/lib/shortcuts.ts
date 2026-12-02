@@ -4,6 +4,7 @@
 */
 
 import { useEffect } from 'react'
+import { useConsoleStore } from '@renderer/stores/console-store'
 import { useReposStore } from '@renderer/stores/repos-store'
 
 /**
@@ -13,6 +14,20 @@ import { useReposStore } from '@renderer/stores/repos-store'
 export function useShortcuts(): void {
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
+      // Alt+F12 = Git Console. `key` is "F12" on every layout. Neither Chromium nor
+      // the default Electron menu binds it, but Alt alone can focus the menu bar.
+      const bare = !event.ctrlKey && !event.shiftKey && !event.metaKey
+
+      if (event.altKey && event.key === 'F12' && bare) {
+        event.preventDefault()
+
+        if (!event.repeat) {
+          useConsoleStore.getState().toggle()
+        }
+
+        return
+      }
+
       if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) {
         return
       }

@@ -18,6 +18,8 @@ export type Storage = {
   get(): AppSettings
   /** Applies `change` now (so `get()` sees it) and writes the file in order. */
   update(change: (settings: AppSettings) => AppSettings): Promise<void>
+  /** Resolves when every write started so far has ended. Never rejects. */
+  flush(): Promise<void>
 }
 
 function defaults(): AppSettings {
@@ -121,6 +123,8 @@ export function createStorage(filePath: string): Storage {
       queue = result.catch(() => undefined)
 
       return result
-    }
+    },
+
+    flush: () => queue
   }
 }

@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type { ConsoleEvent } from '@shared/git-types'
 
-export type GitResult = {
+type GitResult = {
   /** `null` when git was canceled or killed by a signal. */
   exitCode: number | null
   stdout: string
@@ -17,7 +17,7 @@ export type GitResult = {
   canceled: boolean
 }
 
-export type RunOptions = {
+type RunOptions = {
   cwd: string
   signal?: AbortSignal
   stdin?: string
@@ -30,7 +30,7 @@ export type GitRunner = {
   run(args: string[], options: RunOptions): Promise<GitResult>
 }
 
-export type GitRunnerOptions = {
+type GitRunnerOptions = {
   /** Absolute path, or a bare name such as `git` that Node looks up on PATH. */
   exe: string
   onConsole(event: ConsoleEvent): void

@@ -19,18 +19,18 @@ import type { Storage } from './storage'
 import type { WorkerClient } from './worker-client'
 
 /** Who sent the request. Dialogs open on top of this window. */
-export type HandlerContext = {
+type HandlerContext = {
   window: BrowserWindow | null
 }
 
-export type CommandHandlers = {
+type CommandHandlers = {
   [K in keyof Commands]: (
     req: Commands[K]['req'],
     context: HandlerContext
   ) => Promise<Commands[K]['res']>
 }
 
-export type HandlerDeps = {
+type HandlerDeps = {
   worker: WorkerClient
   storage: Storage
   /** Bundled git path, or `null` on platforms without a bundled git. */

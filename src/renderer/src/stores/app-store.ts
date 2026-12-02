@@ -7,7 +7,7 @@ import { create } from 'zustand'
 import type { GitResolution } from '@shared/git-types'
 import { errorMessage } from '@renderer/lib/errors'
 
-export type AppStatus = 'loading' | 'ready' | 'git-error'
+type AppStatus = 'loading' | 'ready' | 'git-error'
 
 type AppState = {
   status: AppStatus

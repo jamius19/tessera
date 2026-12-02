@@ -6,6 +6,7 @@
 import { render } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useShortcuts } from '@renderer/lib/shortcuts'
+import { useConsoleStore } from '@renderer/stores/console-store'
 import { initialReposState, useReposStore } from '@renderer/stores/repos-store'
 
 const A = 'C:\\work\\alpha'
@@ -123,6 +124,17 @@ describe('useShortcuts', () => {
     expect(pickAndOpen).not.toHaveBeenCalled()
     expect(closeTab).not.toHaveBeenCalled()
     expect(event.defaultPrevented).toBe(false)
+  })
+
+  it('Alt+F12 toggles the console and blocks the default', () => {
+    useConsoleStore.setState({ open: false })
+    render(<Host />)
+
+    const event = press('F12', { altKey: true })
+
+    expect(useConsoleStore.getState().open).toBe(true)
+    expect(event.defaultPrevented).toBe(true)
+    expect(pickAndOpen).not.toHaveBeenCalled()
   })
 
   it('stops listening after unmount', () => {

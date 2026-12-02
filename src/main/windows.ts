@@ -13,6 +13,7 @@ export function createMainWindow(): BrowserWindow {
     height: 800,
     show: false,
     title: APP_NAME,
+    // Same value as --color-surface in theme.css (main cannot read CSS tokens).
     backgroundColor: '#1e1f22',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

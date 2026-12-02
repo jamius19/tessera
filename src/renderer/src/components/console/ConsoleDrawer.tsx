@@ -110,7 +110,7 @@ export default function ConsoleDrawer(): React.JSX.Element {
   return (
     <section
       aria-label="Git Console"
-      className="flex h-60 shrink-0 flex-col border-t border-border bg-surface font-mono text-xs"
+      className="flex h-full flex-col bg-surface font-mono text-xs"
     >
       <div className="flex items-center justify-between border-b border-border bg-surface-raised px-3 py-1 text-fg-muted">
         <span>Git Console</span>

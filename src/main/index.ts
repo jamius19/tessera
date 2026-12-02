@@ -92,6 +92,20 @@ app.whenReady().then(() => {
   )
   forwardConsoleEvents(worker)
 
+  // Let pending settings writes end before the process exits.
+  let flushing = false
+
+  app.on('before-quit', (event) => {
+    event.preventDefault()
+
+    if (flushing) {
+      return
+    }
+
+    flushing = true
+    void storage.flush().finally(() => app.exit())
+  })
+
   createMainWindow()
 
   app.on('activate', () => {

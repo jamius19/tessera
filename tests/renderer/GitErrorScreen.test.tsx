@@ -40,6 +40,14 @@ describe('GitErrorScreen', () => {
     expect(screen.getByText('C:\\app\\git.exe')).toBeTruthy()
   })
 
+  it('says the check failed (not that git is missing) when there is no result', () => {
+    useAppStore.setState({ git: null, error: 'worker died' })
+    render(<GitErrorScreen />)
+
+    expect(screen.getByText('Could not check git')).toBeTruthy()
+    expect(screen.queryByText(/or newer is required/)).toBeNull()
+  })
+
   it('shows an unexpected error', () => {
     useAppStore.setState({ git: null, error: 'worker died' })
     render(<GitErrorScreen />)

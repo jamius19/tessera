@@ -52,7 +52,8 @@ function memoryStorage(gitPath: string | null = null): Storage & { updates: numb
     update: async (change: (s: AppSettings) => AppSettings) => {
       storage.updates++
       settings = change(settings)
-    }
+    },
+    flush: async () => undefined
   }
 
   return storage
@@ -274,7 +275,8 @@ describe('recents and session', () => {
         }
 
         settings = change(settings)
-      }
+      },
+      flush: async () => undefined
     }
 
     return storage

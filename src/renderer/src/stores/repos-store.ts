@@ -8,7 +8,7 @@ import type { BranchStatus, OpenRepoResult } from '@shared/git-types'
 import { addRecent, removeRecent } from '@shared/session'
 import { errorMessage } from '@renderer/lib/errors'
 
-export type TabStatus = {
+type TabStatus = {
   /** Last good status. A failed refresh keeps it. */
   value: BranchStatus | null
   /** A status request runs. */
@@ -17,7 +17,7 @@ export type TabStatus = {
   error: string | null
 }
 
-export type Notice = {
+type Notice = {
   id: number
   message: string
 }

@@ -4,9 +4,10 @@
 */
 
 import { useEffect } from 'react'
-import ConsoleDrawer from '@renderer/components/console/ConsoleDrawer'
 import GitErrorScreen from '@renderer/components/shell/GitErrorScreen'
+import Layout from '@renderer/components/shell/Layout'
 import Notices from '@renderer/components/shell/Notices'
+import RepoView from '@renderer/components/shell/RepoView'
 import StatusBar from '@renderer/components/shell/StatusBar'
 import TabBar from '@renderer/components/shell/TabBar'
 import WelcomeView from '@renderer/components/shell/WelcomeView'
@@ -19,12 +20,10 @@ function Message({ text }: { text: string }): React.JSX.Element {
   return <div className="flex h-full items-center justify-center text-fg-muted">{text}</div>
 }
 
-// The tab content is temporary. M5 replaces it with the pane shell.
 export default function App(): React.JSX.Element {
   const status = useAppStore((state) => state.status)
   const activeTab = useReposStore((state) => state.activeTab)
   const restored = useReposStore((state) => state.restored)
-  const consoleOpen = useConsoleStore((state) => state.open)
   const ready = status === 'ready'
 
   useShortcuts()
@@ -75,15 +74,16 @@ export default function App(): React.JSX.Element {
   } else if (activeTab === null) {
     content = <WelcomeView />
   } else {
-    content = <Message text={activeTab} />
+    content = <RepoView />
   }
 
   return (
     <div className="flex h-full flex-col">
       {ready && <TabBar />}
       <Notices />
-      <main className="min-h-0 flex-1">{content}</main>
-      {consoleOpen && <ConsoleDrawer />}
+      <main className="min-h-0 flex-1">
+        <Layout>{content}</Layout>
+      </main>
       {ready && <StatusBar />}
     </div>
   )

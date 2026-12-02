@@ -14,6 +14,8 @@
   --color-accent: #3574f0;
   --color-danger: #f75464;
   --color-ok: #5fb865;
+  --color-separator: var(--color-border);
+  --color-separator-active: var(--color-accent);
   --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
 }
 
